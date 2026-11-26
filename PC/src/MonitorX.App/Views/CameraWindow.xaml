@@ -1,0 +1,10 @@
+<Window x:Class="MonitorX.App.Views.CameraWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Phone camera" Width="820" Height="520" Background="Black">
+    <Grid>
+        <Image x:Name="Preview" Stretch="Uniform" />
+        <TextBlock x:Name="Hint" Text="Waiting for the phone camera…&#10;Turn “Camera ON” in the main window." Foreground="White"
+                   HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" />
+    </Grid>
+</Window>

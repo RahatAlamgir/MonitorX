@@ -1,0 +1,26 @@
+<Window x:Class="MonitorX.App.Views.FilesWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Phone storage" Width="760" Height="560">
+    <DockPanel Margin="12">
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <Button Content="⬆ Up" Click="OnUp" />
+                <Button Content="↻ Refresh" Click="OnRefresh" />
+                <Button Content="⬇ Download" Click="OnDownload" />
+                <Button Content="⬆ Upload…" Click="OnUpload" Margin="0" />
+            </StackPanel>
+            <TextBox Text="{Binding Path, Mode=OneWay}" IsReadOnly="True" VerticalContentAlignment="Center" Margin="0,0,8,0" />
+        </DockPanel>
+        <TextBlock DockPanel.Dock="Bottom" Text="{Binding Message}" Style="{StaticResource Hint}" Margin="0,8,0,0" />
+        <ListView x:Name="List" ItemsSource="{Binding Items}" MouseDoubleClick="OnOpen">
+            <ListView.View>
+                <GridView>
+                    <GridViewColumn Header="Name" Width="380" DisplayMemberBinding="{Binding Name}" />
+                    <GridViewColumn Header="Size" Width="90" DisplayMemberBinding="{Binding SizeText}" />
+                    <GridViewColumn Header="Modified" Width="170" DisplayMemberBinding="{Binding ModifiedText}" />
+                </GridView>
+            </ListView.View>
+        </ListView>
+    </DockPanel>
+</Window>
