@@ -47,15 +47,29 @@ object Link {
     fun addListener(l: Listener) { listeners.add(l) }
     fun removeListener(l: Listener) { listeners.remove(l) }
 
+    /** Where the last Wi-Fi connection went, so a dropped connection can be restored by itself. */
+    private data class Target(val hosts: List<String>, val port: Int, val pin: String)
+    private var target: Target? = null
+    private var userDisconnected = false
+    private var retries = 0
+    private var appContext: Context? = null
+
     fun connect(context: Context, host: String, port: Int, pin: String) = connect(context, listOf(host), port, pin)
 
-    /** Tries each address in turn (a PC can have several) and keeps the first that answers. */
+    /** Called by the user (button, QR scan, USB launch). Tries each address in turn and keeps the first that answers. */
     fun connect(context: Context, hosts: List<String>, port: Int, pin: String) {
+        userDisconnected = false
+        retries = 0
+        startConnect(context, hosts, port, pin)
+    }
+
+    private fun startConnect(context: Context, hosts: List<String>, port: Int, pin: String) {
         synchronized(this) {
             if (state != State.IDLE) return
-            setState(State.CONNECTING, "Connecting to ${hosts.first()}…")
+            setState(State.CONNECTING, if (retries > 0) "Reconnecting to ${hosts.first()} ($retries)…" else "Connecting to ${hosts.first()}…")
         }
         val app = context.applicationContext
+        appContext = app
         Thread({
             try {
                 var socket: Socket? = null
@@ -64,6 +78,8 @@ object Link {
                     val attempt = Socket() // a failed connect closes the socket, so use a fresh one each time
                     try {
                         attempt.tcpNoDelay = true
+                        attempt.trafficClass = 0x10          // "low delay" hint to the Wi-Fi router
+                        attempt.receiveBufferSize = 256 * 1024
                         attempt.connect(InetSocketAddress(host, port), if (hosts.size > 1) 2500 else 4000)
                         socket = attempt
                         break
@@ -89,6 +105,9 @@ object Link {
                 pcName = json.optString("pcName", hosts.first())
                 config = null
                 cameraControl = null
+                // Remember Wi-Fi targets (not USB's 127.0.0.1) so we can come back after a dropout.
+                target = if (hosts.all { it == "127.0.0.1" }) null else Target(hosts, port, pin)
+                retries = 0
                 val conn = Connection(socket, input, output, ::dispatch, ::onClosed)
                 storage = StorageService(app) { type, payload -> conn.send(type, payload) }
                 connection = conn
@@ -97,11 +116,24 @@ object Link {
             } catch (e: Exception) {
                 connection = null
                 setState(State.IDLE, "Could not connect: ${e.message ?: e.javaClass.simpleName}")
+                if (retries > 0) scheduleReconnect()
             }
         }, "monitorx-connect").start()
     }
 
+    /** After an unexpected Wi-Fi drop, try again every 2 s for about a minute. */
+    private fun scheduleReconnect() {
+        val t = target ?: return
+        val ctx = appContext ?: return
+        if (userDisconnected || retries >= 30) return
+        retries++
+        main.postDelayed({
+            if (state == State.IDLE && !userDisconnected) startConnect(ctx, t.hosts, t.port, t.pin)
+        }, 2000)
+    }
+
     fun disconnect() {
+        userDisconnected = true
         val c = connection
         c?.send(MessageType.BYE)
         c?.close()
@@ -151,7 +183,7 @@ object Link {
                 cameraControl = ctl
                 listeners.forEach { it.onCameraControl(ctl) }
             }
-            MessageType.PING -> send(MessageType.PONG)
+            MessageType.PING -> send(MessageType.PONG, frame.payload) // echo the timestamp so the PC can measure ping
             else -> storage?.handle(frame.type, frame.payload)
         }
     }
@@ -163,7 +195,9 @@ object Link {
         storage = null
         config = null
         cameraControl = null
-        setState(State.IDLE, "Disconnected")
+        val lost = !userDisconnected && target != null
+        setState(State.IDLE, if (lost) "Connection lost. Reconnecting…" else "Disconnected")
+        if (lost) main.post { scheduleReconnect() }
     }
 
     private fun setState(newState: State, message: String) {

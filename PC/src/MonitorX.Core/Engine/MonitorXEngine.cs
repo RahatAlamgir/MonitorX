@@ -30,7 +30,7 @@ public sealed partial class MonitorXEngine : IAsyncDisposable
     public IReadOnlyList<UsbDeviceInfo> UsbDevices { get; private set; } = [];
     public string? AdbPath { get; private set; }
     public string? FfmpegPath { get; private set; }
-    public string StatusText { get; private set; } = "Startingâ€¦";
+    public string StatusText { get; private set; } = "Starting...";
 
     public event Action? StateChanged;
     public event Action<string>? Log;
@@ -67,12 +67,12 @@ public sealed partial class MonitorXEngine : IAsyncDisposable
         try { File.WriteAllText(LogFile, ""); } catch (Exception) { }
         FfmpegPath = FfmpegLocator.Find();
         if (FfmpegPath == null)
-            WriteLog("ffmpeg not found â€“ video will not start. Run scripts\\setup-tools.ps1.");
+            WriteLog("ffmpeg not found - video will not start. Run scripts\\setup-tools.ps1.");
 
         _server.Start(Settings.Port);
         _beacon.Start(Environment.MachineName, Settings.Port);
         StartUsbWatcher();
-        SetStatus("Waiting for your phoneâ€¦");
+        SetStatus("Waiting for your phone...");
     }
 
     private void StartUsbWatcher()
@@ -80,7 +80,7 @@ public sealed partial class MonitorXEngine : IAsyncDisposable
         AdbPath = AdbLocator.Find();
         if (AdbPath == null)
         {
-            WriteLog("adb not found â€“ USB auto-connect disabled (Wi-Fi still works).");
+            WriteLog("adb not found - USB auto-connect disabled (Wi-Fi still works).");
             return;
         }
         _usb = new UsbAutoConnector(new AdbClient(AdbPath), () => Settings.Port);
@@ -112,6 +112,8 @@ public sealed partial class MonitorXEngine : IAsyncDisposable
         if (old != null) _ = old.DisposeAsync();
 
         PhoneStats = null;
+        _adapter = new BitrateAdapter(WifiCapKbps);
+        _ = MonitorLinkAsync(session);
         session.CameraFrameReceived += f => CameraFrameReceived?.Invoke(f);
         session.TouchReceived += OnTouch;
         session.StatsReceived += s => { PhoneStats = s; StateChanged?.Invoke(); };
@@ -128,13 +130,47 @@ public sealed partial class MonitorXEngine : IAsyncDisposable
         _stream.Stop();
         PhoneStats = null;
         WriteLog("Phone disconnected.");
-        SetStatus("Waiting for your phoneâ€¦");
+        SetStatus("Waiting for your phone...");
     }
 
     private void OnStreamFailed(string message)
     {
         WriteLog(message);
         SetStatus(message);
+    }
+
+    // ---- link quality (Wi-Fi) ----
+
+    private BitrateAdapter? _adapter;
+
+    /// <summary>Highest bitrate allowed over Wi-Fi: the Wi-Fi limit, but never above the main quality setting.</summary>
+    private int WifiCapKbps => Math.Min(Settings.BitrateKbps, Settings.WifiBitrateKbps);
+
+    /// <summary>Bitrate actually in use: the chosen one, lowered while a Wi-Fi link is struggling.</summary>
+    public int EffectiveBitrateKbps => _session is { IsLoopback: false } && _adapter != null ? _adapter.CurrentKbps : Settings.BitrateKbps;
+
+    /// <summary>Every 3 s: measure the round-trip time and, on Wi-Fi, lower or restore the video bitrate to match the link.</summary>
+    private async Task MonitorLinkAsync(PhoneSession session)
+    {
+        long lastDropped = 0;
+        while (ReferenceEquals(_session, session))
+        {
+            session.SendPing();
+            await Task.Delay(3000).ConfigureAwait(false);
+            if (!ReferenceEquals(_session, session)) return;
+
+            long dropped = session.DroppedVideoFrames;
+            long delta = dropped - lastDropped;
+            lastDropped = dropped;
+            StateChanged?.Invoke();
+
+            if (session.IsLoopback || _adapter == null || !Settings.StreamEnabled) continue; // USB is fast enough
+            if (_adapter.Update(delta, session.RoundTripMs) is { } kbps)
+            {
+                WriteLog($"Wi-Fi link {(delta >= BitrateAdapter.DropsToReduce || session.RoundTripMs > BitrateAdapter.SlowRttMs ? "struggling" : "stable")} (ping {session.RoundTripMs} ms, {delta} dropped): video now {kbps / 1000.0:0.#} Mbps.");
+                await ApplyAsync(restartVideo: true).ConfigureAwait(false);
+            }
+        }
     }
 
     // ---- settings ----
@@ -144,6 +180,8 @@ public sealed partial class MonitorXEngine : IAsyncDisposable
         var old = Settings;
         Settings = updated;
         _store.Save(updated);
+        if (old.BitrateKbps != updated.BitrateKbps || old.WifiBitrateKbps != updated.WifiBitrateKbps)
+            _adapter?.SetConfigured(WifiCapKbps);
 
         if (updated.AutoUsb != old.AutoUsb)
         {
@@ -166,7 +204,7 @@ public sealed partial class MonitorXEngine : IAsyncDisposable
             {
                 _stream.Stop();
                 session.SendJson(MessageType.Config, new ConfigMessage(0, 0, Settings.Fps, Settings.BitrateKbps, false));
-                SetStatus($"Connected: {session.RemoteName} â€“ display OFF");
+                SetStatus($"Connected: {session.RemoteName} - display OFF");
                 return;
             }
             if (restartVideo || !_stream.IsRunning) await StartVideoAsync(session).ConfigureAwait(false);
@@ -217,10 +255,13 @@ public sealed partial class MonitorXEngine : IAsyncDisposable
 
         _activeMonitor = monitor;
         _frameSize = (w, h);
-        session.SendJson(MessageType.Config, new ConfigMessage(w, h, Settings.Fps, Settings.BitrateKbps, true));
+        int kbps = EffectiveBitrateKbps;
+        session.SendJson(MessageType.Config, new ConfigMessage(w, h, Settings.Fps, kbps, true));
 
-        bool ok = await _stream.StartAsync(session, Settings, monitor, w, h).ConfigureAwait(false);
-        if (ok) SetStatus($"Streaming {monitor} â†’ {session.RemoteName} at {w}x{h} {Settings.Fps}fps");
+        var effective = Settings.Clone();
+        effective.BitrateKbps = kbps;
+        bool ok = await _stream.StartAsync(session, effective, monitor, w, h).ConfigureAwait(false);
+        if (ok) SetStatus($"Streaming {monitor} -> {session.RemoteName} at {w}x{h} {Settings.Fps}fps, {kbps / 1000.0:0.#} Mbps");
     }
 
     private static void SendCameraControlCore(PhoneSession s, StreamSettings c) =>

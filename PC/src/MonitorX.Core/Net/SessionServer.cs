@@ -40,6 +40,9 @@ public sealed class SessionServer : IDisposable
             try { client = await listener.AcceptTcpClientAsync(ct).ConfigureAwait(false); }
             catch (Exception) { return; }
             client.NoDelay = true;
+            // A small send buffer makes a slow Wi-Fi link show up in our own queue (where old frames get dropped)
+            // instead of silently piling up inside Windows as seconds of delay.
+            client.SendBufferSize = 128 * 1024;
             _ = Task.Run(() => Handshake(client, ct), ct);
         }
     }

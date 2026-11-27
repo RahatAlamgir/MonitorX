@@ -3,6 +3,7 @@ package com.monitorx.phone.ui
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.pm.PackageManager
+import android.net.wifi.WifiManager
 import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
@@ -38,6 +39,7 @@ class DisplayActivity : AppCompatActivity(), SurfaceHolder.Callback, Link.Listen
     private lateinit var controller: DisplayController
     private lateinit var camera: CameraStreamer
     private var pendingCamera: CameraControl? = null
+    private var wifiLock: WifiManager.WifiLock? = null
     private var videoW = 0
     private var videoH = 0
 
@@ -108,14 +110,36 @@ class DisplayActivity : AppCompatActivity(), SurfaceHolder.Callback, Link.Listen
 
     override fun onStart() {
         super.onStart()
+        holdWifiLowLatency()
         Link.addListener(controller)
         Link.addListener(this)
         ui.postDelayed(statsTask, 2000)
         if (Link.state != Link.State.CONNECTED) finish()
     }
 
+    /**
+     * Android normally puts Wi-Fi to sleep between packets to save power, which adds tens of milliseconds
+     * of jitter. While the monitor is on screen, ask for the low-latency Wi-Fi mode.
+     */
+    private fun holdWifiLowLatency() {
+        if (wifiLock?.isHeld == true) return
+        val wifi = applicationContext.getSystemService(WIFI_SERVICE) as? WifiManager ?: return
+        val mode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+        else @Suppress("DEPRECATION") WifiManager.WIFI_MODE_FULL_HIGH_PERF
+        wifiLock = wifi.createWifiLock(mode, "monitorx").apply {
+            setReferenceCounted(false)
+            try { acquire() } catch (_: Exception) {}
+        }
+    }
+
+    private fun releaseWifiLock() {
+        try { if (wifiLock?.isHeld == true) wifiLock?.release() } catch (_: Exception) {}
+        wifiLock = null
+    }
+
     override fun onStop() {
         super.onStop()
+        releaseWifiLock()
         Link.removeListener(controller)
         Link.removeListener(this)
         ui.removeCallbacks(statsTask)

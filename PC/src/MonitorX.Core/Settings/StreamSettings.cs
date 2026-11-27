@@ -17,6 +17,8 @@ public sealed class StreamSettings
     public bool AutoResolution { get; set; } = true;
     public int Fps { get; set; } = 60;
     public int BitrateKbps { get; set; } = 12000;
+    /// <summary>Upper limit for the video bitrate over Wi-Fi (USB uses <see cref="BitrateKbps"/>). Lower = smaller frames = less delay.</summary>
+    public int WifiBitrateKbps { get; set; } = 6000;
     /// <summary>-1 = automatic (first non-primary monitor, else primary).</summary>
     public int MonitorIndex { get; set; } = -1;
     public CaptureMethod Capture { get; set; } = CaptureMethod.DesktopDuplication; // GPU capture: less CPU/RAM than GDI
@@ -41,6 +43,6 @@ public sealed class StreamSettings
     /// <summary>True if the video pipeline must be rebuilt for the new settings.</summary>
     public bool RequiresEncoderRestart(StreamSettings other) =>
         Width != other.Width || Height != other.Height || AutoResolution != other.AutoResolution ||
-        Fps != other.Fps || BitrateKbps != other.BitrateKbps || MonitorIndex != other.MonitorIndex ||
+        Fps != other.Fps || BitrateKbps != other.BitrateKbps || WifiBitrateKbps != other.WifiBitrateKbps || MonitorIndex != other.MonitorIndex ||
         Capture != other.Capture || Encoder != other.Encoder;
 }

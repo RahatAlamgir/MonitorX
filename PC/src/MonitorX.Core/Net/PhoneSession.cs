@@ -28,6 +28,17 @@ public sealed partial class PhoneSession : IAsyncDisposable
     public string RemoteName { get; }
     public long DroppedVideoFrames { get; private set; }
 
+    /// <summary>Latest measured round-trip time to the phone, in ms (0 until the first reply).</summary>
+    public int RoundTripMs { get; private set; }
+
+    /// <summary>Sends a timestamped ping; the phone echoes it back and <see cref="RoundTripMs"/> is updated.</summary>
+    public void SendPing()
+    {
+        var payload = new byte[8];
+        System.Buffers.Binary.BinaryPrimitives.WriteInt64BigEndian(payload, System.Diagnostics.Stopwatch.GetTimestamp());
+        Send(MessageType.Ping, payload);
+    }
+
     public event Action<byte[]>? CameraFrameReceived;
     public event Action<TouchMessage>? TouchReceived;
     public event Action<StatsMessage>? StatsReceived;
@@ -117,7 +128,11 @@ public sealed partial class PhoneSession : IAsyncDisposable
     {
         switch (frame.Type)
         {
-            case MessageType.Ping: Send(MessageType.Pong, ReadOnlySpan<byte>.Empty); break;
+            case MessageType.Ping: Send(MessageType.Pong, frame.Payload); break;
+            case MessageType.Pong when frame.Payload.Length == 8:
+                long sent = System.Buffers.Binary.BinaryPrimitives.ReadInt64BigEndian(frame.Payload);
+                RoundTripMs = (int)((System.Diagnostics.Stopwatch.GetTimestamp() - sent) * 1000 / System.Diagnostics.Stopwatch.Frequency);
+                break;
             case MessageType.CameraFrame: CameraFrameReceived?.Invoke(frame.Payload); break;
             case MessageType.Touch:
                 var touch = Json.Deserialize<TouchMessage>(frame.Payload);

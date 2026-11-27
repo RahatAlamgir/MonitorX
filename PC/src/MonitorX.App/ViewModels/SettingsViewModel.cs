@@ -66,6 +66,14 @@ public sealed class SettingsViewModel : ViewModelBase
     }
     public string BitrateText => $"{BitrateMbps:0.#} Mbps";
 
+    /// <summary>Bitrate limit used only while connected over Wi-Fi.</summary>
+    public double WifiBitrateMbps
+    {
+        get => _s.WifiBitrateKbps / 1000.0;
+        set => Update(s => s.WifiBitrateKbps = (int)Math.Round(value * 1000), nameof(WifiBitrateMbps), nameof(WifiBitrateText));
+    }
+    public string WifiBitrateText => $"{WifiBitrateMbps:0.#} Mbps";
+
     public MonitorChoice? SelectedMonitor
     {
         get => Monitors.FirstOrDefault(m => m.Index == _s.MonitorIndex) ?? Monitors.FirstOrDefault();

@@ -16,6 +16,28 @@ public class VideoSettingsTests
     }
 
     [Fact]
+    public void BitrateAdapter_StepsDownOnDropsAndBackUpWhenCalm()
+    {
+        var a = new BitrateAdapter(12000);
+        Assert.Null(a.Update(0, 10));                    // healthy link: no change
+        Assert.Equal(9000, a.Update(8, 10));             // drops: -25%
+        Assert.Equal(6750, a.Update(0, 400));            // slow round trip: -25% again
+        for (int i = 0; i < BitrateAdapter.CalmTicksToIncrease - 1; i++) Assert.Null(a.Update(0, 10));
+        Assert.True(a.Update(0, 10) > 6750);             // calm for long enough: step back up
+        for (int i = 0; i < 20; i++) a.Update(10, 10);
+        Assert.Equal(BitrateAdapter.MinKbps, a.CurrentKbps); // never below the floor
+    }
+
+    [Fact]
+    public void BitrateAdapter_NeverExceedsConfigured()
+    {
+        var a = new BitrateAdapter(4000);
+        a.Update(9, 0);
+        for (int i = 0; i < 200; i++) a.Update(0, 0);
+        Assert.Equal(4000, a.CurrentKbps);
+    }
+
+    [Fact]
     public void Fit_NeverUpscales()
     {
         Assert.Equal((800, 600), ResolutionFitter.Fit(800, 600, 1920, 1080));

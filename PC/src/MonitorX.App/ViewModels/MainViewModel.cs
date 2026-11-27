@@ -113,9 +113,11 @@ public sealed class MainViewModel : ViewModelBase
     {
         get
         {
+            var session = Engine.Session;
             var s = Engine.PhoneStats;
-            if (s == null) return "";
-            return $"Phone: {s.Fps} fps, decode {s.DecodeMs} ms, battery {s.Battery}%, dropped {s.Dropped}";
+            if (session == null || s == null) return "";
+            string link = session.IsLoopback ? "USB" : "Wi-Fi";
+            return $"{link}, ping {session.RoundTripMs} ms · phone {s.Fps} fps, decode {s.DecodeMs} ms, battery {s.Battery}%, dropped {s.Dropped}";
         }
     }
 

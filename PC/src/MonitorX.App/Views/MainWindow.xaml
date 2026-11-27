@@ -106,7 +106,7 @@
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
                             <Grid.RowDefinitions>
-                                <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
+                                <RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition /><RowDefinition />
                             </Grid.RowDefinitions>
                             <TextBlock Text="Resolution" Style="{StaticResource Label}" />
                             <ComboBox Grid.Column="1" ItemsSource="{Binding Settings.Resolutions}" SelectedItem="{Binding Settings.SelectedResolution}" />
@@ -126,6 +126,11 @@
                             <ComboBox Grid.Row="4" Grid.Column="1" ItemsSource="{Binding Settings.Encoders}" SelectedItem="{Binding Settings.Encoder}" />
                             <TextBlock Grid.Row="5" Text="Capture" Style="{StaticResource Label}" />
                             <ComboBox Grid.Row="5" Grid.Column="1" ItemsSource="{Binding Settings.CaptureMethods}" SelectedItem="{Binding Settings.Capture}" />
+                            <TextBlock Grid.Row="6" Text="Wi-Fi limit" Style="{StaticResource Label}" ToolTip="Highest video rate used over Wi-Fi. Lower = less delay, softer picture. USB ignores it." />
+                            <DockPanel Grid.Row="6" Grid.Column="1">
+                                <TextBlock DockPanel.Dock="Right" Text="{Binding Settings.WifiBitrateText}" Width="70" TextAlignment="Right" VerticalAlignment="Center" />
+                                <Slider Minimum="1" Maximum="30" TickFrequency="0.5" IsSnapToTickEnabled="True" Value="{Binding Settings.WifiBitrateMbps}" VerticalAlignment="Center" />
+                            </DockPanel>
                         </Grid>
                         <CheckBox Content="Fit the screen to the phone's shape (no black bars)" IsChecked="{Binding Settings.AutoResolution}" />
                         <CheckBox Content="Touch on the phone controls the mouse" IsChecked="{Binding Settings.TouchInput}" />
